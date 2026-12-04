@@ -289,7 +289,7 @@ tr:nth-child(even) td{background:#F8FAFF;}
   <button class="nav-btn" onclick="showPage('results')"   id="nb-results">✏️<span class="nav-label">Results</span></button>
   <button class="nav-btn" onclick="showPage('students')"  id="nb-students">👥<span class="nav-label">Students</span></button>
   <button class="nav-btn" onclick="showPage('report')"      id="nb-report">📋<span class="nav-label">Reports</span></button>
-  <button class="nav-btn" onclick="showPage('broadsheet')"   id="nb-broadsheet">📑<span class="nav-label">Broadsheet</span></button>
+  <button class="nav-btn" onclick="showPage('broadsheet')"   id="nb-broadsheet" style="display:none">📑<span class="nav-label">Broadsheet</span></button>
   <button class="nav-btn" onclick="showPage('cumulative')"   id="nb-cumulative">🏆<span class="nav-label">Cumulative</span></button>
   <button class="nav-btn" onclick="showPage('teachers')"     id="nb-teachers" style="display:none">🧑‍🏫<span class="nav-label">Teachers</span></button>
   <button class="nav-btn" onclick="doLogout()" style="margin-left:4px;color:#EF4444">⏻</button>
@@ -1244,6 +1244,7 @@ async function showAppScreen(){
   document.getElementById("pending-wrap").style.display="none";
   document.getElementById("app").style.display="block";
   document.getElementById("nb-teachers").style.display = isSuperAdmin(currentUserProfile) ? "inline-flex":"none";
+  document.getElementById("nb-broadsheet").style.display = canSeeBroadsheet() ? "inline-flex":"none";
   document.getElementById("nb-report").style.display = (isAnyAdmin(currentUserProfile) || currentUserProfile.formTeacherClass) ? "inline-flex":"none";
   populateSelects();
   await loadSettings();
@@ -3089,7 +3090,13 @@ async function saveRegister(){
 //  BROADSHEET (whole class on one sheet)
 // ════════════════════════════════════════════
 let bsData=null; // {cls,term,session,subjects,rows}
+// Admins/super admins: all their classes. Form teachers: only their own class. Everyone else: no broadsheet.
+function canSeeBroadsheet(){
+  const p=currentUserProfile; if(!p) return false;
+  return isAnyAdmin(p) || !!p.formTeacherClass;
+}
 function initBroadsheetPage(){
+  if(!canSeeBroadsheet()){ showPage("dashboard"); showToast("The broadsheet is for admins and form teachers only","err"); return; }
   const p=currentUserProfile;
   const sel=document.getElementById("bs-class");
   // form teachers see only their own class (same rule as Report Cards)
@@ -3111,6 +3118,9 @@ async function loadBroadsheet(){
   const term=document.getElementById("bs-term").value;
   const session=document.getElementById("bs-session").value;
   if(!cls){ showToast("Select a class first","err"); return; }
+  if(!canSeeBroadsheet()){ showToast("The broadsheet is for admins and form teachers only","err"); return; }
+  { const p=currentUserProfile;
+    if(!isAnyAdmin(p) && normCls(cls)!==normCls(p.formTeacherClass)){ showToast("You can only open the broadsheet for your own class","err"); return; } }
   const list=studentsInClass(cls).slice().sort((a,b)=>
     `${a.lastName||""} ${a.firstName||""}`.localeCompare(`${b.lastName||""} ${b.firstName||""}`));
   if(!list.length){ showToast("No students found in "+cls,"err"); return; }
