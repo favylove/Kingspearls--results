@@ -3151,7 +3151,8 @@ async function loadBroadsheet(){
     ranked.forEach((r,i)=>{
       r.pos=(i>0&&Math.abs(ranked[i-1].avg-r.avg)<1e-9)?ranked[i-1].pos:i+1;
     });
-    // drop subjects nobody has a score in yet? keep them so gaps are visible
+    // order the sheet by position: 1st first. Ties stay alphabetical; unranked (no scores) go last.
+    rows.sort((x,y)=>(x.pos==null)-(y.pos==null)||(x.pos||0)-(y.pos||0));
     bsData={cls,term,session,subjects,rows};
     renderBroadsheet();
   }catch(e){
