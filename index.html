@@ -288,7 +288,7 @@ tr:nth-child(even) td{background:#F8FAFF;}
   <button class="nav-btn" onclick="showPage('register')"  id="nb-register">📝<span class="nav-label">Register</span></button>
   <button class="nav-btn" onclick="showPage('results')"   id="nb-results">✏️<span class="nav-label">Results</span></button>
   <button class="nav-btn" onclick="showPage('students')"  id="nb-students">👥<span class="nav-label">Students</span></button>
-  <button class="nav-btn" onclick="showPage('report')"      id="nb-report">📋<span class="nav-label">Reports</span></button>
+  <button class="nav-btn" onclick="showPage('report')"      id="nb-report" style="display:none">📋<span class="nav-label">Reports</span></button>
   <button class="nav-btn" onclick="showPage('broadsheet')"   id="nb-broadsheet" style="display:none">📑<span class="nav-label">Broadsheet</span></button>
   <button class="nav-btn" onclick="showPage('cumulative')"   id="nb-cumulative">🏆<span class="nav-label">Cumulative</span></button>
   <button class="nav-btn" onclick="showPage('teachers')"     id="nb-teachers" style="display:none">🧑‍🏫<span class="nav-label">Teachers</span></button>
@@ -1245,6 +1245,7 @@ async function showAppScreen(){
   document.getElementById("app").style.display="block";
   document.getElementById("nb-teachers").style.display = isSuperAdmin(currentUserProfile) ? "inline-flex":"none";
   document.getElementById("nb-broadsheet").style.display = canSeeBroadsheet() ? "inline-flex":"none";
+  document.getElementById("nb-report").style.display = canSeeBroadsheet() ? "inline-flex":"none"; // admins + form teachers only
   document.getElementById("nb-report").style.display = (isAnyAdmin(currentUserProfile) || currentUserProfile.formTeacherClass) ? "inline-flex":"none";
   populateSelects();
   await loadSettings();
@@ -1265,7 +1266,10 @@ function showPage(id){
   const nb=document.getElementById("nb-"+id);
   if(nb) nb.classList.add("active");
   if(id==="students") renderStudents();
-  if(id==="report") renderRcList();
+  if(id==="report"){
+    if(!canSeeBroadsheet()){ showPage("dashboard"); showToast("Report cards are for admins and form teachers only","err"); return; }
+    renderRcList();
+  }
   if(id==="dashboard") updateDashboard();
   if(id==="teachers") loadTeachers();
   if(id==="broadsheet") initBroadsheetPage();
@@ -2298,6 +2302,8 @@ async function getRegisterInfo(stu){
 }
 async function viewReport(stuId){
   const stu=students.find(s=>s.id===stuId); if(!stu) return;
+  { const p=currentUserProfile;
+    if(!isAnyAdmin(p) && (!p.formTeacherClass || normCls(stu.class)!==normCls(p.formTeacherClass))){ showToast("Report cards are for admins and form teachers only","err"); return; } }
   currentReportStudentId=stuId;
   document.getElementById("rc-selector").style.display="none";
   document.getElementById("rc-view").style.display="none";
@@ -3152,8 +3158,10 @@ async function loadBroadsheet(){
     const ALWAYS_SHOW=["nigerian history"]; // stays even before any score is entered
     const HIDE_FOR_BASIC9=["intermediate science","computer hardware & gsm repairs","fashion design & garment making"]; // JSS 3 does not offer these
     const isB9=/^basic\s*9/i.test(cls.trim());
+    const noNigHist=["sss 1a","sss 2a","sss 3a","sss 3b"].includes(normCls(cls)); // these classes don't take Nigerian History
     const offered=subjects.filter(sub=>{
       const k=String(sub).toLowerCase().trim();
+      if(noNigHist && k==="nigerian history") return false;
       if(isB9 && HIDE_FOR_BASIC9.includes(k)) return false;
       return ALWAYS_SHOW.includes(k) || docs.some(d=>bsScore(d[sub])>0);
     });
