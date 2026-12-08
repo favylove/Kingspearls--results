@@ -738,7 +738,7 @@ tr:nth-child(even) td{background:#F8FAFF;}
   <div id="bs-loading" class="card loading-row" style="display:none">Building broadsheet…</div>
   <div id="bs-wrap" style="display:none">
     <div class="card" style="padding:0">
-      <div id="bs-title" style="padding:12px 16px;font-weight:800;color:var(--navy);font-size:14px"></div>
+      <div id="bs-title" style="padding:12px 16px;font-weight:900;color:#000;font-size:14px"></div>
       <div class="tbl-wrap"><table id="bs-table"></table></div>
     </div>
   </div>
@@ -3139,6 +3139,17 @@ async function loadBroadsheet(){
     // subject columns = every subject in this class's lists (ordered), covers all SS departments
     const subjects=[];
     list.forEach(s=>getSubs(s.class,s.department||"Sciences").forEach(x=>{ if(!subjects.includes(x)) subjects.push(x); }));
+    // keep only subjects that at least one student in the class has a score in
+    // (so subjects a class doesn't offer never appear as empty columns)
+    const ALWAYS_SHOW=["nigerian history"]; // stays even before any score is entered
+    const HIDE_FOR_BASIC9=["intermediate science","computer hardware & gsm repairs","fashion design & garment making"]; // JSS 3 does not offer these
+    const isB9=/^basic\s*9/i.test(cls.trim());
+    const offered=subjects.filter(sub=>{
+      const k=String(sub).toLowerCase().trim();
+      if(isB9 && HIDE_FOR_BASIC9.includes(k)) return false;
+      return ALWAYS_SHOW.includes(k) || docs.some(d=>bsScore(d[sub])>0);
+    });
+    if(offered.length){ subjects.length=0; offered.forEach(x=>subjects.push(x)); }
     const rows=list.map((s,i)=>{
       const scores=subjects.map(sub=>{ const t=bsScore(docs[i][sub]); return t>0?t:null; });
       const got=scores.filter(v=>v!=null);
@@ -3165,19 +3176,19 @@ async function loadBroadsheet(){
 function renderBroadsheet(){
   const d=bsData; if(!d) return;
   document.getElementById("bs-title").textContent=`${d.cls} · ${d.term} · ${d.session} · ${d.rows.length} students`;
-  const th="padding:6px 8px;border:1px solid var(--border);background:var(--navy);color:#fff;font-size:11px;white-space:nowrap";
-  const td="padding:5px 8px;border:1px solid var(--border);font-size:12px;text-align:center";
+  const th="padding:6px 8px;border:2px solid #000;background:#000;color:#fff;font-size:12px;font-weight:800;white-space:nowrap";
+  const td="padding:5px 8px;border:2px solid #000;color:#000;font-size:13px;font-weight:700;text-align:center";
   let h=`<thead><tr><th style="${th};position:sticky;left:0;z-index:2">#</th><th style="${th};text-align:left;position:sticky;left:34px;z-index:2">STUDENT NAME</th>`
     +d.subjects.map(x=>`<th style="${th};writing-mode:vertical-rl;transform:rotate(180deg);height:120px">${schoolEsc(x)}</th>`).join("")
     +`<th style="${th}">TOTAL</th><th style="${th}">AVERAGE</th><th style="${th}">POSITION</th></tr></thead><tbody>`;
   d.rows.forEach((r,i)=>{
-    const bg=i%2?"#F8FAFC":"#fff";
+    const bg="#fff";
     h+=`<tr style="background:${bg}"><td style="${td};background:${bg};position:sticky;left:0">${i+1}</td>`
       +`<td style="${td};background:${bg};text-align:left;font-weight:700;white-space:nowrap;position:sticky;left:34px">${schoolEsc(r.name)}</td>`
-      +r.scores.map(v=>`<td style="${td};${v!=null&&v<40?"color:#DC2626;font-weight:700":""}">${v==null?"–":v}</td>`).join("")
+      +r.scores.map(v=>`<td style="${td};font-weight:800">${v==null?"–":v}</td>`).join("")
       +`<td style="${td};font-weight:700">${r.scores.some(v=>v!=null)?r.total:"–"}</td>`
       +`<td style="${td};font-weight:700">${r.avg==null?"–":r.avg.toFixed(1)}</td>`
-      +`<td style="${td};font-weight:800;color:var(--navy)">${r.pos==null?"–":r.pos+ordSuffix(r.pos)}</td></tr>`;
+      +`<td style="${td};font-weight:900">${r.pos==null?"–":r.pos+ordSuffix(r.pos)}</td></tr>`;
   });
   document.getElementById("bs-table").innerHTML=h+"</tbody>";
   document.getElementById("bs-wrap").style.display="block";
@@ -3205,8 +3216,9 @@ function downloadBroadsheet(kind){
     const n=d.subjects.length;
     const fs=n>20?5.5:n>14?6.5:7.5;
     doc.autoTable({head:[head],body,startY:16,theme:"grid",
-      styles:{fontSize:fs,cellPadding:1.1,halign:"center",lineColor:[120,130,150],lineWidth:.15},
-      headStyles:{fillColor:[13,27,62],textColor:255,fontSize:fs-.5,valign:"middle"},
+      styles:{fontSize:fs,cellPadding:1.1,halign:"center",lineColor:[0,0,0],lineWidth:.35,textColor:[0,0,0],fontStyle:"bold"},
+      headStyles:{fillColor:[0,0,0],textColor:255,fontSize:fs-.5,valign:"middle",fontStyle:"bold"},
+      alternateRowStyles:{fillColor:[255,255,255]},
       columnStyles:{1:{halign:"left",fontStyle:"bold",cellWidth:n>16?34:42}},
       margin:{left:8,right:8,top:12,bottom:8},
       didDrawPage:()=>{ doc.setFontSize(7); doc.setFont("helvetica","normal"); doc.text("Page "+doc.internal.getNumberOfPages(),285,205,{align:"right"}); }});
