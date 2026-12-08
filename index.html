@@ -2310,7 +2310,9 @@ async function viewReport(stuId){
   const rcGender=fmtGender(regInfo.gender);
   const rcDob=fmtDob(regInfo.dob);
   const rcAge=regInfo.dob?calcAgeFromDob(regInfo.dob):null;
-  const subs=getSubs(stu.class,dept);
+  const subs=getSubs(stu.class,dept).slice();
+  // never hide a subject that has scores (e.g. Business/Humanities subject for a student with no department set)
+  Object.keys(data.subjects||{}).forEach(x=>{ if(!subs.includes(x)){ const q=data.subjects[x]||{}; if(Number(q.ca1||0)+Number(q.ca2||0)+Number(q.ca||0)+Number(q.exam||0)>0) subs.push(x); } });
   const rows=subs.map(sub=>{
     const sc=data.subjects[sub]||{};
     const ca1=Number(sc.ca1||0),ca2=Number(sc.ca2||0),ca=Number(sc.ca||(ca1+ca2)),exam=Number(sc.exam||0),tot=ca1+ca2+exam;
@@ -3139,6 +3141,12 @@ async function loadBroadsheet(){
     // subject columns = every subject in this class's lists (ordered), covers all SS departments
     const subjects=[];
     list.forEach(s=>getSubs(s.class,s.department||"Sciences").forEach(x=>{ if(!subjects.includes(x)) subjects.push(x); }));
+    // SSS: students with no department saved would hide Business/Humanities subjects, so include every
+    // department's subjects (empty ones are dropped below), and any other subject that has scores.
+    if(isSSSClass(cls)){
+      ["sciences","humanities","business"].forEach(k=>(SUBJECTS[k]||[]).forEach(x=>{ if(!subjects.includes(x)) subjects.push(x); }));
+    }
+    docs.forEach(d=>Object.keys(d).forEach(x=>{ if(!subjects.includes(x) && bsScore(d[x])>0) subjects.push(x); }));
     // keep only subjects that at least one student in the class has a score in
     // (so subjects a class doesn't offer never appear as empty columns)
     const ALWAYS_SHOW=["nigerian history"]; // stays even before any score is entered
