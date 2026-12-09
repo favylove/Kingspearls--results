@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Scores List Export</title>
+<script src="school-config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+ body{font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;background:#EEF3FB;margin:0;color:#0D1B3E}
+ .wrap{max-width:760px;margin:0 auto;padding:16px}
+ h1{font-size:20px;margin:6px 0 4px}
+ .card{background:#fff;border:1px solid #CBD5E1;border-radius:12px;padding:16px;margin:12px 0}
+ label{display:block;font-size:12px;font-weight:700;color:#475569;margin:10px 0 4px}
+ select,input[type=email],input[type=password]{width:100%;padding:10px;border:1px solid #CBD5E1;border-radius:8px;font-size:15px;box-sizing:border-box}
+ button{background:#0D1B3E;color:#fff;border:0;border-radius:8px;padding:11px 16px;font-size:15px;font-weight:700;cursor:pointer;margin:8px 8px 0 0}
+ button.ghost{background:#E2E8F0;color:#0D1B3E}
+ button:disabled{opacity:.5;cursor:not-allowed}
+ .cls{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:6px}
+ .cls label{display:flex;gap:6px;align-items:center;font-weight:600;color:#0D1B3E;margin:0;font-size:13px}
+ #msg{font-size:14px;margin-top:10px;font-weight:600}
+ .err{color:#B91C1C}.ok{color:#166534}.note{font-size:12.5px;color:#475569;line-height:1.4}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">Scores List Export</h1>
+  <div class="note">Downloads an Excel file with one sheet per class. In each sheet, every subject has its own list: student name, CA1, CA2, Exam, Total and Grade. Admins only.</div>
+
+  <div id="login" class="card" style="display:none">
+    <div style="font-weight:700;margin-bottom:6px">Sign in (admin)</div>
+    <label>Email</label><input type="email" id="em" autocomplete="username"/>
+    <label>Password</label><input type="password" id="pw" autocomplete="current-password"/>
+    <button onclick="doLogin()">Sign in</button>
+  </div>
+
+  <div id="main" class="card" style="display:none">
+    <label>Term</label>
+    <select id="term"><option>First Term</option><option>Second Term</option><option>Third Term</option></select>
+    <label>Session</label>
+    <select id="session"><option>2023/2024</option><option>2024/2025</option><option>2025/2026</option><option selected>2026/2027</option></select>
+    <label>Classes</label>
+    <div><button class="ghost" onclick="pick(true)">Select all</button><button class="ghost" onclick="pick(false)">Clear</button></div>
+    <div class="cls" id="cls"></div>
+    <div class="note" id="est" style="margin-top:8px"></div>
+    <button id="go" onclick="build()">⬇️ Download Excel</button>
+    <div id="msg"></div>
+  </div>
+</div>
+
+<script>
+if(!window.SCHOOL){ window.SCHOOL={missing:true,firebase:{}}; }
+let auth,db,students=[],me=null;
+const $=id=>document.getElementById(id);
+function say(t,cls){ const m=$("msg"); m.textContent=t; m.className=cls||""; }
+function grade(s){ return s>=75?"A1":s>=70?"B2":s>=65?"B3":s>=60?"C4":s>=55?"C5":s>=50?"C6":s>=45?"D7":s>=40?"E8":"F9"; }
+function normCls(c){ return String(c||"").toLowerCase().replace(/\s+/g," ").trim(); }
+function naturalCmp(a,b){ return String(a).localeCompare(String(b),undefined,{numeric:true,sensitivity:"base"}); }
+function parts(sc){
+  sc=sc||{}; const ca1=Number(sc.ca1||0), ca2=Number(sc.ca2||0);
+  let c1=ca1,c2=ca2; if(!(ca1+ca2) && Number(sc.ca||0)){ c1=Number(sc.ca); c2=0; } // old records with one combined CA
+  const ex=Number(sc.exam||0);
+  return {ca1:c1,ca2:c2,exam:ex,total:c1+c2+ex};
+}
+function init(){
+  if(SCHOOL.name) $("title").textContent=SCHOOL.name+" — Scores List";
+  if(SCHOOL.missing||!SCHOOL.firebase||!SCHOOL.firebase.apiKey){ $("login").style.display="block"; say("school-config.js was not found next to this file.","err"); return; }
+  if(typeof firebase==="undefined"){ $("login").style.display="block"; say("Could not load Firebase. Check your internet and reload.","err"); return; }
+  firebase.initializeApp(SCHOOL.firebase); auth=firebase.auth(); db=firebase.firestore();
+  auth.onAuthStateChanged(onUser);
+}
+async function doLogin(){
+  try{ say("Signing in…"); await auth.signInWithEmailAndPassword($("em").value.trim().toLowerCase(),$("pw").value); }
+  catch(e){ say("Sign-in failed: "+(e.code||e.message),"err"); }
+}
+async function onUser(u){
+  if(!u){ $("login").style.display="block"; $("main").style.display="none"; return; }
+  try{
+    const d=await db.collection("users").doc(u.uid).get();
+    me=d.exists?d.data():null;
+    if(!me||me.role!=="admin"){ $("login").style.display="none"; $("main").style.display="none"; $("login").style.display="block"; say("This page is for admins only.","err"); return; }
+    $("login").style.display="none"; $("main").style.display="block"; say("Loading class list…");
+    const snap=await db.collection("students").get();
+    students=snap.docs.map(x=>({id:x.id,...x.data()}));
+    const classes=[...new Set(students.map(s=>s.class).filter(Boolean))].sort(naturalCmp);
+    $("cls").innerHTML=classes.map(c=>`<label><input type="checkbox" value="${c.replace(/"/g,"&quot;")}" onchange="est()"/> ${c.replace(/</g,"&lt;")}</label>`).join("");
+    pick(false); say("Choose the term, session and classes, then download.");
+  }catch(e){ say("Could not load: "+(e.code||e.message)+(e.code==="resource-exhausted"?" — the free daily database limit is used up. Try again after 9am.":""),"err"); }
+}
+function chosen(){ return [...document.querySelectorAll("#cls input:checked")].map(i=>i.value); }
+function pick(v){ document.querySelectorAll("#cls input").forEach(i=>i.checked=v); est(); }
+function est(){
+  const set=new Set(chosen().map(normCls));
+  const n=students.filter(s=>set.has(normCls(s.class))).length;
+  $("est").textContent=n?`This will read about ${n} records from the database (the free daily limit is 50,000). Don't run it many times in one day.`:"Select at least one class.";
+}
+async function build(){
+  const cls=chosen(); if(!cls.length){ say("Select at least one class.","err"); return; }
+  if(!window.XLSX){ say("Excel library still loading, try again in a moment.","err"); return; }
+  const term=$("term").value, session=$("session").value, suffix=term.replace(/\s+/g,"")+"_"+session.replace("/","-");
+  $("go").disabled=true; const wb=XLSX.utils.book_new(); let done=0;
+  try{
+    for(const c of cls){
+      const list=students.filter(s=>normCls(s.class)===normCls(c))
+        .sort((a,b)=>`${a.lastName||""} ${a.firstName||""}`.localeCompare(`${b.lastName||""} ${b.firstName||""}`));
+      say(`Reading ${c} (${++done} of ${cls.length})…`);
+      const docs=await Promise.all(list.map(async s=>{
+        const snap=await db.collection("results").doc(s.id+"_"+suffix).get();
+        return snap.exists&&snap.data().subjects&&typeof snap.data().subjects==="object"?snap.data().subjects:{};
+      }));
+      // subjects = every subject that has at least one score in this class
+      const subs=[]; docs.forEach(d=>Object.keys(d).forEach(k=>{ if(!subs.includes(k)&&parts(d[k]).total>0) subs.push(k); }));
+      subs.sort(naturalCmp);
+      const rows=[[`${(SCHOOL.name||"").toUpperCase()} — ${c.toUpperCase()} — ${term.toUpperCase()} ${session} — SCORES BY SUBJECT`],[]];
+      if(!subs.length) rows.push(["No scores entered yet for this class."]);
+      subs.forEach(sub=>{
+        rows.push([sub.toUpperCase()]);
+        rows.push(["S/N","STUDENT NAME","CA1","CA2","EXAM","TOTAL","GRADE"]);
+        list.forEach((s,i)=>{
+          const p=parts(docs[i][sub]);
+          rows.push([i+1,`${s.lastName||""} ${s.firstName||""}`.trim().toUpperCase(),
+            p.total>0?p.ca1:"",p.total>0?p.ca2:"",p.total>0?p.exam:"",p.total>0?p.total:"",p.total>0?grade(p.total):""]);
+        });
+        rows.push([]);
+      });
+      const ws=XLSX.utils.aoa_to_sheet(rows);
+      ws["!cols"]=[{wch:6},{wch:32},{wch:8},{wch:8},{wch:8},{wch:8},{wch:8}];
+      let name=c.replace(/[\\\/\?\*\[\]:]/g,"-").slice(0,31), k=2; while(wb.SheetNames.includes(name)) name=c.slice(0,28)+"-"+(k++);
+      XLSX.utils.book_append_sheet(wb,ws,name);
+    }
+    XLSX.writeFile(wb,`${SCHOOL.fileSlug||"School"}_ScoresList_${suffix}.xlsx`);
+    say("Done — your Excel file has been downloaded.","ok");
+  }catch(e){
+    say("Stopped: "+(e.code||e.message)+(e.code==="resource-exhausted"?" — the free daily database limit is used up. Try again after 9am.":""),"err");
+  }finally{ $("go").disabled=false; }
+}
+window.addEventListener("load",init);
+</script>
+</body>
+</html>
