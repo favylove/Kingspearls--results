@@ -718,13 +718,15 @@ tr:nth-child(even) td{background:#F8FAFF;}
   </div>
   <div class="card">
     <div class="g2">
-      <div class="fg"><label class="lbl">Class</label><select id="bs-class"><option value="">— Select Class —</option></select></div>
+      <div class="fg"><label class="lbl">Class</label><select id="bs-class" onchange="bsClassChanged()"><option value="">— Select Class —</option></select></div>
       <div class="fg"><label class="lbl">Term</label>
         <select id="bs-term"><option>First Term</option><option>Second Term</option><option>Third Term</option></select></div>
     </div>
     <div class="g2">
       <div class="fg"><label class="lbl">Session</label>
         <select id="bs-session"><option>2023/2024</option><option>2024/2025</option><option>2025/2026</option><option selected>2026/2027</option></select></div>
+      <div class="fg" id="bs-dept-wrap" style="display:none"><label class="lbl">Department (SSS)</label>
+        <select id="bs-dept"><option value="__all__">All departments (ranked separately)</option><option value="Sciences">Sciences</option><option value="Humanities">Humanities</option><option value="Business">Business</option><option value="__none__">No department set</option></select></div>
     </div>
     <div class="btn-row" style="margin-top:4px">
       <button class="btn btn-primary" onclick="loadBroadsheet()">📑 Show Broadsheet</button>
@@ -3112,6 +3114,13 @@ function canSeeBroadsheet(){
   const p=currentUserProfile; if(!p) return false;
   return isAnyAdmin(p) || !!p.formTeacherClass;
 }
+function bsClassChanged(){
+  const c=document.getElementById("bs-class").value;
+  document.getElementById("bs-dept-wrap").style.display=isSSSClass(c)?"block":"none";
+  if(!isSSSClass(c)) document.getElementById("bs-dept").value="__all__";
+}
+function bsDeptOf(s){ return s.department||"__none__"; }
+function bsDeptLabel(k){ return k==="__none__"?"No department":k; }
 function initBroadsheetPage(){
   if(!canSeeBroadsheet()){ showPage("dashboard"); showToast("The broadsheet is for admins and form teachers only","err"); return; }
   const p=currentUserProfile;
@@ -3121,6 +3130,7 @@ function initBroadsheetPage(){
     sel.innerHTML=`<option value="${schoolEsc(p.formTeacherClass)}">${schoolEsc(p.formTeacherClass)}</option>`;
     sel.disabled=true;
   }
+  bsClassChanged();
   document.getElementById("bs-term").value=currentTerm;
   document.getElementById("bs-session").value=currentSession;
 }
@@ -3138,9 +3148,10 @@ async function loadBroadsheet(){
   if(!canSeeBroadsheet()){ showToast("The broadsheet is for admins and form teachers only","err"); return; }
   { const p=currentUserProfile;
     if(!isAnyAdmin(p) && normCls(cls)!==normCls(p.formTeacherClass)){ showToast("You can only open the broadsheet for your own class","err"); return; } }
-  const list=studentsInClass(cls).slice().sort((a,b)=>
+  const deptSel=isSSSClass(cls)?document.getElementById("bs-dept").value:"__all__";
+  const list=studentsInClass(cls).filter(s=>deptSel==="__all__"||bsDeptOf(s)===deptSel).slice().sort((a,b)=>
     `${a.lastName||""} ${a.firstName||""}`.localeCompare(`${b.lastName||""} ${b.firstName||""}`));
-  if(!list.length){ showToast("No students found in "+cls,"err"); return; }
+  if(!list.length){ showToast("No students found in "+cls+(deptSel!=="__all__"?" for "+bsDeptLabel(deptSel):""),"err"); return; }
   document.getElementById("bs-empty").style.display="none";
   document.getElementById("bs-wrap").style.display="none";
   ["bs-xlsx","bs-pdf"].forEach(i=>document.getElementById(i).style.display="none");
@@ -3175,21 +3186,27 @@ async function loadBroadsheet(){
       return ALWAYS_SHOW.includes(k) || docs.some(d=>bsScore(d[sub])>0);
     });
     if(offered.length){ subjects.length=0; offered.forEach(x=>subjects.push(x)); }
+    const showDeptCol=isSSSClass(cls)&&deptSel==="__all__";
     const rows=list.map((s,i)=>{
       const scores=subjects.map(sub=>{ const t=bsScore(docs[i][sub]); return t>0?t:null; });
       const got=scores.filter(v=>v!=null);
       const total=got.reduce((a,b)=>a+b,0);
       const avg=got.length?total/got.length:null;
-      return{name:`${s.lastName||""} ${s.firstName||""}`.trim().toUpperCase(),scores,total,avg,pos:null};
+      return{name:`${s.lastName||""} ${s.firstName||""}`.trim().toUpperCase(),dept:bsDeptOf(s),scores,total,avg,pos:null};
     });
-    // position by average (ties share a position, next one skips — 1,2,2,4)
-    const ranked=rows.filter(r=>r.avg!=null).sort((a,b)=>b.avg-a.avg);
-    ranked.forEach((r,i)=>{
-      r.pos=(i>0&&Math.abs(ranked[i-1].avg-r.avg)<1e-9)?ranked[i-1].pos:i+1;
+    // Position by average, ranked WITHIN each department (Sciences, Humanities and Business take different
+    // numbers of subjects, so they are never ranked against each other). Ties share a position: 1,2,2,4.
+    // Non-SSS classes are a single group.
+    const groups={};
+    rows.forEach(r=>{ const g=isSSSClass(cls)?r.dept:"all"; (groups[g]=groups[g]||[]).push(r); });
+    Object.values(groups).forEach(g=>{
+      const ranked=g.filter(r=>r.avg!=null).sort((x,y)=>y.avg-x.avg);
+      ranked.forEach((r,i)=>{ r.pos=(i>0&&Math.abs(ranked[i-1].avg-r.avg)<1e-9)?ranked[i-1].pos:i+1; });
     });
-    // order the sheet by position: 1st first. Ties stay alphabetical; unranked (no scores) go last.
-    rows.sort((x,y)=>(x.pos==null)-(y.pos==null)||(x.pos||0)-(y.pos||0));
-    bsData={cls,term,session,subjects,rows};
+    // order the sheet: by department (when showing all), then by position; ties stay alphabetical; unranked last.
+    const dOrder={Sciences:0,Humanities:1,Business:2,__none__:3};
+    rows.sort((x,y)=>(showDeptCol?((dOrder[x.dept]??9)-(dOrder[y.dept]??9)):0)||(x.pos==null)-(y.pos==null)||(x.pos||0)-(y.pos||0));
+    bsData={cls,term,session,subjects,rows,deptSel,showDeptCol};
     renderBroadsheet();
   }catch(e){
     document.getElementById("bs-empty").style.display="block";
@@ -3200,16 +3217,18 @@ async function loadBroadsheet(){
 }
 function renderBroadsheet(){
   const d=bsData; if(!d) return;
-  document.getElementById("bs-title").textContent=`${d.cls} · ${d.term} · ${d.session} · ${d.rows.length} students`;
+  document.getElementById("bs-title").textContent=`${d.cls}${d.deptSel!=="__all__"?" · "+bsDeptLabel(d.deptSel):""} · ${d.term} · ${d.session} · ${d.rows.length} students`+(d.showDeptCol?" · positions are within each department":"");
   const th="padding:6px 8px;border:2px solid #000;background:#000;color:#fff;font-size:12px;font-weight:800;white-space:nowrap";
   const td="padding:5px 8px;border:2px solid #000;color:#000;font-size:13px;font-weight:700;text-align:center";
   let h=`<thead><tr><th style="${th};position:sticky;left:0;z-index:2">#</th><th style="${th};text-align:left;position:sticky;left:34px;z-index:2">STUDENT NAME</th>`
+    +(d.showDeptCol?`<th style="${th}">DEPT</th>`:"")
     +d.subjects.map(x=>`<th style="${th};writing-mode:vertical-rl;transform:rotate(180deg);height:120px">${schoolEsc(x)}</th>`).join("")
     +`<th style="${th}">TOTAL</th><th style="${th}">AVERAGE</th><th style="${th}">POSITION</th></tr></thead><tbody>`;
   d.rows.forEach((r,i)=>{
     const bg="#fff";
     h+=`<tr style="background:${bg}"><td style="${td};background:${bg};position:sticky;left:0">${i+1}</td>`
       +`<td style="${td};background:${bg};text-align:left;font-weight:700;white-space:nowrap;position:sticky;left:34px">${schoolEsc(r.name)}</td>`
+      +(d.showDeptCol?`<td style="${td};font-size:11px">${schoolEsc(bsDeptLabel(r.dept))}</td>`:"")
       +r.scores.map(v=>`<td style="${td};font-weight:800">${v==null?"–":v}</td>`).join("")
       +`<td style="${td};font-weight:700">${r.scores.some(v=>v!=null)?r.total:"–"}</td>`
       +`<td style="${td};font-weight:700">${r.avg==null?"–":r.avg.toFixed(1)}</td>`
@@ -3221,11 +3240,11 @@ function renderBroadsheet(){
 }
 function downloadBroadsheet(kind){
   const d=bsData; if(!d){ showToast("Show the broadsheet first","err"); return; }
-  const head=["S/N","STUDENT NAME",...d.subjects.map(x=>x.toUpperCase()),"TOTAL","AVERAGE","POSITION"];
-  const body=d.rows.map((r,i)=>[i+1,r.name,...r.scores.map(v=>v==null?"":v),
+  const head=["S/N","STUDENT NAME",...(d.showDeptCol?["DEPT"]:[]),...d.subjects.map(x=>x.toUpperCase()),"TOTAL","AVERAGE","POSITION"];
+  const body=d.rows.map((r,i)=>[i+1,r.name,...(d.showDeptCol?[bsDeptLabel(r.dept)]:[]),...r.scores.map(v=>v==null?"":v),
     r.scores.some(v=>v!=null)?r.total:"", r.avg==null?"":Number(r.avg.toFixed(1)), r.pos==null?"":r.pos+ordSuffix(r.pos)]);
-  const title=`${String(SCHOOL.name||"").toUpperCase()} — BROADSHEET — ${d.cls.toUpperCase()} — ${d.term.toUpperCase()} ${d.session}`;
-  const fname=`${SCHOOL.fileSlug||"School"}_Broadsheet_${d.cls.replace(/\s+/g,"")}_${d.term.replace(/\s+/g,"")}_${d.session.replace("/","-")}`;
+  const title=`${String(SCHOOL.name||"").toUpperCase()} — BROADSHEET — ${d.cls.toUpperCase()}${d.deptSel!=="__all__"?" ("+bsDeptLabel(d.deptSel).toUpperCase()+")":""} — ${d.term.toUpperCase()} ${d.session}`;
+  const fname=`${SCHOOL.fileSlug||"School"}_Broadsheet_${d.cls.replace(/\s+/g,"")}${d.deptSel!=="__all__"?"_"+d.deptSel.replace("__none__","NoDept"):""}_${d.term.replace(/\s+/g,"")}_${d.session.replace("/","-")}`;
   if(kind==="xlsx"){
     if(!window.XLSX){ showToast("Excel library still loading, try again in a moment","err"); return; }
     const ws=XLSX.utils.aoa_to_sheet([[title],[],head,...body]);
