@@ -3119,7 +3119,22 @@ function bsClassChanged(){
   document.getElementById("bs-dept-wrap").style.display=isSSSClass(c)?"block":"none";
   if(!isSSSClass(c)) document.getElementById("bs-dept").value="__all__";
 }
-function bsDeptOf(s){ return s.department||"__none__"; }
+function bsDeptOf(s){ return s.__bsDept||s.department||"__none__"; }
+// Department from the student's record; if none is saved, work it out from the subjects they have scores in
+// (a subject belongs to exactly one department list, e.g. Commerce = Business, Government = Humanities).
+function bsInferDept(subjectsObj){
+  const norm=x=>String(x).toLowerCase().trim();
+  const L={Sciences:(SUBJECTS.sciences||[]).map(norm),Humanities:(SUBJECTS.humanities||[]).map(norm),Business:(SUBJECTS.business||[]).map(norm)};
+  const only=(k)=>L[k].filter(x=>Object.keys(L).filter(o=>o!==k).every(o=>!L[o].includes(x)));
+  const ex={Sciences:only("Sciences"),Humanities:only("Humanities"),Business:only("Business")};
+  const cnt={Sciences:0,Humanities:0,Business:0};
+  Object.keys(subjectsObj||{}).forEach(sub=>{
+    if(bsScore(subjectsObj[sub])<=0) return;
+    Object.keys(ex).forEach(k=>{ if(ex[k].includes(norm(sub))) cnt[k]++; });
+  });
+  const best=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
+  return (cnt[best[0]]>0 && cnt[best[0]]>cnt[best[1]])?best[0]:null;
+}
 function bsDeptLabel(k){ return k==="__none__"?"No department":k; }
 function initBroadsheetPage(){
   if(!canSeeBroadsheet()){ showPage("dashboard"); showToast("The broadsheet is for admins and form teachers only","err"); return; }
@@ -3149,21 +3164,30 @@ async function loadBroadsheet(){
   { const p=currentUserProfile;
     if(!isAnyAdmin(p) && normCls(cls)!==normCls(p.formTeacherClass)){ showToast("You can only open the broadsheet for your own class","err"); return; } }
   const deptSel=isSSSClass(cls)?document.getElementById("bs-dept").value:"__all__";
-  const list=studentsInClass(cls).filter(s=>deptSel==="__all__"||bsDeptOf(s)===deptSel).slice().sort((a,b)=>
+  let list=studentsInClass(cls).slice().sort((a,b)=>
     `${a.lastName||""} ${a.firstName||""}`.localeCompare(`${b.lastName||""} ${b.firstName||""}`));
-  if(!list.length){ showToast("No students found in "+cls+(deptSel!=="__all__"?" for "+bsDeptLabel(deptSel):""),"err"); return; }
+  if(!list.length){ showToast("No students found in "+cls,"err"); return; }
   document.getElementById("bs-empty").style.display="none";
   document.getElementById("bs-wrap").style.display="none";
   ["bs-xlsx","bs-pdf"].forEach(i=>document.getElementById(i).style.display="none");
   document.getElementById("bs-loading").style.display="block";
   try{
-    const docs=await Promise.all(list.map(async s=>{
+    let docs=await Promise.all(list.map(async s=>{
       try{
         const snap=await db.collection("results").doc(resultDocIdForTerm(s.id,term,session)).get();
         const d=snap.exists?snap.data():{};
         return (d&&d.subjects&&typeof d.subjects==="object")?d.subjects:{};
       }catch(e){ if(e&&e.code==="resource-exhausted"||e&&e.code==="permission-denied") throw e; return {}; }
     }));
+    // SSS: students with no saved department get one worked out from their scores
+    if(isSSSClass(cls)){
+      list.forEach((s,i)=>{ if(!s.department){ const g=bsInferDept(docs[i]); if(g) s.__bsDept=g; } });
+      if(deptSel!=="__all__"){
+        const keep=list.map(s=>bsDeptOf(s)===deptSel);
+        list=list.filter((s,i)=>keep[i]); docs=docs.filter((d,i)=>keep[i]);
+        if(!list.length){ document.getElementById("bs-empty").style.display="block"; showToast("No students found in "+cls+" for "+bsDeptLabel(deptSel),"err"); return; }
+      }
+    }
     // subject columns = every subject in this class's lists (ordered), covers all SS departments
     const subjects=[];
     list.forEach(s=>getSubs(s.class,s.department||"Sciences").forEach(x=>{ if(!subjects.includes(x)) subjects.push(x); }));
@@ -3183,7 +3207,8 @@ async function loadBroadsheet(){
       const k=String(sub).toLowerCase().trim();
       if(noNigHist && k==="nigerian history") return false;
       if(isB9 && HIDE_FOR_BASIC9.includes(k)) return false;
-      return ALWAYS_SHOW.includes(k) || docs.some(d=>bsScore(d[sub])>0);
+      const alwaysOk=!isSSSClass(cls)||deptSel==="__all__"||deptSel==="Humanities";
+      return (alwaysOk&&ALWAYS_SHOW.includes(k)) || docs.some(d=>bsScore(d[sub])>0);
     });
     if(offered.length){ subjects.length=0; offered.forEach(x=>subjects.push(x)); }
     const showDeptCol=isSSSClass(cls)&&deptSel==="__all__";
