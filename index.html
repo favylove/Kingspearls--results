@@ -78,6 +78,7 @@ textarea{resize:vertical;min-height:70px;}
 
 .badge{display:inline-block;border-radius:6px;padding:3px 9px;font-weight:700;font-size:12px;}
 
+html,body{overscroll-behavior-y:contain;}
 .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
 table{width:100%;border-collapse:collapse;font-size:14px;}
 th{padding:10px 12px;text-align:left;font-size:12px;font-weight:700;
@@ -1254,7 +1255,15 @@ async function showAppScreen(){
   updateDashboard();
 }
 
-function doLogout(){ if(auth) auth.signOut(); }
+function doLogout(){ if(auth){ window.__allowLeave=true; auth.signOut().finally(()=>{ window.__allowLeave=false; }); } }
+
+// Ask before the page is refreshed/closed by mistake (each refresh re-reads the database and uses the daily free limit).
+window.addEventListener("beforeunload",function(e){
+  const app=document.getElementById("app");
+  if(window.__allowLeave || !app || app.style.display==="none") return;
+  e.preventDefault(); e.returnValue="Refresh the page? Unsaved work may be lost and it uses up the daily database limit.";
+  return e.returnValue;
+});
 
 // ════════════════════════════════════════════
 //  NAV / TABS
