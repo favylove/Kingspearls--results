@@ -54,7 +54,7 @@ input:not([type="checkbox"]):not([type="radio"]),select,textarea{width:100%;bord
 input:focus,select:focus,textarea:focus{border-color:var(--royal);box-shadow:0 0 0 3px rgba(26,58,143,.1);}
 input[type="checkbox"],input[type="radio"]{accent-color:var(--royal);width:auto;}
 textarea{resize:vertical;min-height:70px;}
-#rc-inner textarea{background:#EAF2FF;}
+#rc-inner textarea{background:#EAF2FF;overflow:hidden!important;resize:none!important;}
 /* Bold everything in the report card that doesn't already set its own
    weight, so nothing looks faint next to the Result Summary box. */
 #rc-inner, #rc-inner *{font-weight:700;}
@@ -2513,6 +2513,7 @@ async function viewReport(stuId){
     </div>`;
 
   document.getElementById("rc-loading").style.display="none";
+  setTimeout(rcAutoGrow,0); setTimeout(rcAutoGrow,400); // after the card is visible (and fonts loaded)
   document.getElementById("rc-view").style.display="block";
   fitReport();
 }
@@ -2550,8 +2551,17 @@ function fitReport(){
     if(btn) btn.textContent="📱 Fit to screen";
   }
 }
-function toggleReportFit(){ reportFit=!reportFit; fitReport(); }
-window.addEventListener("resize",()=>{ if(document.getElementById("rc-view")?.style.display==="block") fitReport(); });
+// Make comment boxes as tall as their text, so long comments are never cut off on screen, in print or in the PDF.
+function rcAutoGrow(root){
+  (root||document).querySelectorAll("#rc-inner textarea, textarea.rc-grow").forEach(t=>{
+    t.style.overflow="hidden"; t.style.resize="none";
+    t.style.height="auto"; t.style.height=(t.scrollHeight+4)+"px";
+  });
+}
+document.addEventListener("input",e=>{ if(e.target&&e.target.id==="ct-comment") rcAutoGrow(); });
+window.addEventListener("beforeprint",()=>{ rcAutoGrow(); setTimeout(rcAutoGrow,50); });
+function toggleReportFit(){ reportFit=!reportFit; fitReport(); setTimeout(rcAutoGrow,30); }
+window.addEventListener("resize",()=>{ if(document.getElementById("rc-view")?.style.display==="block"){ fitReport(); rcAutoGrow(); } });
 function closeReport(){
   document.getElementById("rc-selector").style.display="block";
   document.getElementById("rc-view").style.display="none";
@@ -2715,6 +2725,8 @@ async function downloadReportPDF(){
     if(t){ t.style.setProperty("font-size","30px","important"); t.style.setProperty("white-space","normal","important"); }
     holder.appendChild(clone);
     document.body.appendChild(holder);
+    rcAutoGrow(clone.parentNode); // size comment boxes to their full text at the PDF width
+    clone.querySelectorAll("textarea").forEach(t=>{ t.style.height="auto"; t.style.height=(t.scrollHeight+4)+"px"; t.style.overflow="hidden"; });
 
     // make sure the logo and photo are fully loaded/decoded before capture
     const imgs=[...clone.querySelectorAll("img")];
