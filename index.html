@@ -2719,7 +2719,17 @@ async function downloadReportPDF(){
     const srcFields=el.querySelectorAll("textarea,input,select");
     clone.querySelectorAll("textarea,input,select").forEach((f,i)=>{
       const o=srcFields[i]; if(!o) return;
-      f.value=o.value; if(f.tagName==="TEXTAREA") f.textContent=o.value;
+      f.value=o.value;
+      if(f.tagName==="TEXTAREA"){
+        // The PDF maker (html2canvas) draws text boxes on ONE line and cuts them off, so swap each comment box
+        // for a normal block of wrapped text that looks the same and shows the whole comment.
+        const cs=getComputedStyle(o), d=document.createElement("div");
+        d.textContent=o.value;
+        d.style.cssText="width:100%;box-sizing:border-box;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;overflow:visible;height:auto;min-height:70px;"
+          +"font-family:"+cs.fontFamily+";font-size:"+cs.fontSize+";line-height:1.5;color:"+cs.color+";background:"+cs.backgroundColor+";"
+          +"border:"+cs.borderTopWidth+" solid "+cs.borderTopColor+";border-radius:"+cs.borderTopLeftRadius+";padding:10px 12px;";
+        f.replaceWith(d);
+      }
     });
     const t=clone.querySelector(".rc-title");
     if(t){ t.style.setProperty("font-size","30px","important"); t.style.setProperty("white-space","normal","important"); }
