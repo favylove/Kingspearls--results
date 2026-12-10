@@ -928,7 +928,7 @@ function applySchoolBranding(){
   const set=(id,t)=>{ const e=document.getElementById(id); if(e) e.textContent=t||""; };
   set("login-school-name",SCHOOL.name); set("login-school-address",SCHOOL.address);
   set("nav-name",SCHOOL.shortName||SCHOOL.name); set("nav-sub",SCHOOL.shortSub);
-  set("dev-credit",SCHOOL.developerCredit);
+  set("dev-credit",(SCHOOL.developerCredit||"")+" · v10-Dec-b");
   if(SCHOOL.colors){ Object.keys(SCHOOL.colors).forEach(k=>document.documentElement.style.setProperty("--"+k,SCHOOL.colors[k])); }
   loadSchoolLogo();
 }
